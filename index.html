@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chatbot lớp học AI</title>
+<style>
+:root{--bg:#f4f6fb;--card:#fff;--ink:#17203a;--mut:#5b6b8c;--acc:#0d9488;--line:#dde4f2}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+.wrap{max-width:760px;margin:0 auto;padding:16px 14px 30px;display:flex;flex-direction:column;height:100dvh}
+h1{font-size:22px;margin:4px 0}.sub{color:var(--mut);margin:0 0 12px;font-size:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px}
+label{font-size:13px;font-weight:600;color:var(--mut);display:block;margin:8px 0 4px}
+input,select{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font:inherit}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#chat{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:4px 2px}
+.msg{max-width:85%;padding:11px 14px;border-radius:16px;line-height:1.6;white-space:pre-wrap}
+.me{align-self:flex-end;background:var(--acc);color:#fff;border-bottom-right-radius:4px}
+.bot{align-self:flex-start;background:var(--card);border:1px solid var(--line);border-bottom-left-radius:4px}
+.bar{display:flex;gap:8px;margin-top:10px}
+.bar input{flex:1}.bar button{background:var(--acc);color:#fff;border:0;border-radius:999px;padding:0 22px;font:inherit;font-weight:700;cursor:pointer}
+.bar button:disabled{opacity:.5}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.chip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:7px 13px;cursor:pointer;font:inherit;font-size:13px}
+details summary{cursor:pointer;font-weight:600}.hint{font-size:13px;color:var(--mut);line-height:1.6}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>🏫 Chatbot lớp học</h1>
+<p class="sub">Giáo viên cấu hình môn/lớp, học sinh hỏi bài. Chạy hoàn toàn trên trình duyệt.</p>
+
+<div class="card">
+<details id="cfgBox">
+<summary>⚙️ Cấu hình của giáo viên</summary>
+<div class="row">
+<div><label>Môn học</label><input id="subject" value="Toán"></div>
+<div><label>Lớp</label><input id="grade" value="Lớp 6"></div>
+</div>
+<label>Phong cách trả lời</label>
+<select id="style">
+<option value="gợi mở, hỏi lại để học sinh tự nghĩ, không cho đáp án ngay">Gợi mở (không cho đáp án ngay)</option>
+<option value="giải thích rõ từng bước kèm ví dụ">Giải thích từng bước</option>
+<option value="ngắn gọn, đi thẳng ý chính">Ngắn gọn</option>
+</select>
+<label>Endpoint (chuẩn OpenAI)</label>
+<input id="endpoint" value="https://tokenharbor.ai/v1">
+<label>Model</label>
+<input id="model" value="deepseek-v4.1-flash:free">
+<label>API key của giáo viên (lưu trên máy này)</label>
+<input id="key" type="password" placeholder="Dán API key">
+<p class="hint">Key miễn phí tại <a href="https://tokenharbor.ai" target="_blank" rel="noopener">tokenharbor.ai</a> (tầng Free, model <code>:free</code>, nhớ bật free models trong dashboard). Không chia sẻ key cho học sinh — giáo viên mở sẵn trang trên máy lớp học.</p>
+</details>
+</div>
+
+<div class="chips">
+<button class="chip">Giải thích bài hôm nay bằng ví dụ dễ hiểu</button>
+<button class="chip">Cho em 3 bài luyện tập kèm gợi ý</button>
+<button class="chip">Tóm tắt kiến thức cần nhớ</button>
+</div>
+
+<div id="chat"><div class="msg bot">Chào em! Em muốn hỏi bài gì hôm nay?</div></div>
+<div class="bar">
+<input id="q" placeholder="Nhập câu hỏi của em…" autocomplete="off">
+<button id="send">Gửi</button>
+</div>
+</div>
+
+<script>
+const $=id=>document.getElementById(id),chat=$("chat");
+let history=[];
+["subject","grade","style","endpoint","model","key"].forEach(id=>{
+ const v=localStorage.getItem("lop-hoc-"+id);if(v)$(id).value=v;
+ $(id).addEventListener("change",()=>{localStorage.setItem("lop-hoc-"+id,$(id).value.trim());history=[];});
+});
+function add(text,cls){const d=document.createElement("div");d.className="msg "+cls;d.textContent=text;chat.appendChild(d);chat.scrollTop=chat.scrollHeight;return d;}
+async function ask(text){
+ const key=$("key").value.trim();
+ if(!key){$("cfgBox").open=true;add("Thầy/cô chưa nhập API key trong mục Cấu hình.","bot");return;}
+ add(text,"me");history.push({role:"user",content:text});
+ const wait=add("Đang suy nghĩ…","bot");$("send").disabled=true;
+ const sys=`Bạn là trợ lý học tập môn ${$("subject").value} cho học sinh ${$("grade").value} Việt Nam. Trả lời tiếng Việt, phong cách ${$("style").value}. Chỉ hỗ trợ học tập; nếu học sinh hỏi ngoài bài học, nhẹ nhàng đưa về bài. Không làm hộ bài kiểm tra.`;
+ try{
+  const r=await fetch($("endpoint").value.trim().replace(/\/$/,"")+"/chat/completions",{
+   method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+key},
+   body:JSON.stringify({model:$("model").value.trim(),messages:[{role:"system",content:sys},...history.slice(-12)]})});
+  const d=await r.json();
+  if(!r.ok)throw new Error(d.error?.message||("HTTP "+r.status));
+  const ans=d.choices[0].message.content;
+  wait.textContent=ans;history.push({role:"assistant",content:ans});
+ }catch(e){wait.textContent="Lỗi: "+e.message;}
+ $("send").disabled=false;chat.scrollTop=chat.scrollHeight;
+}
+$("send").onclick=()=>{const v=$("q").value.trim();if(v){$("q").value="";ask(v);}};
+$("q").addEventListener("keydown",e=>{if(e.key==="Enter")$("send").click();});
+document.querySelectorAll(".chip").forEach(c=>c.onclick=()=>ask(c.textContent));
+</script>
+</body>
+</html>
